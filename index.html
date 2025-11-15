@@ -1,0 +1,976 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ระบบสมัครกีฬาสี – โรงเรียนเลิงนกทา</title>
+    <!-- โหลด Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- โหลด Google Font: Kanit (สำหรับภาษาไทย) -->
+    <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <!-- โหลด Chart.js CDN สำหรับสร้างกราฟ -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+    <style>
+        /* กำหนดฟอนต์หลัก */
+        body {
+            font-family: 'Kanit', sans-serif;
+            /* ปรับพื้นหลังเป็นสีเทาอ่อนสะอาดตา */
+            background-color: #f7f7f7; 
+        }
+        /* สีหลักของระบบ (ฟ้า) */
+        .primary-blue {
+            background-color: #3BAFDA;
+        }
+        .text-primary-blue {
+            color: #3BAFDA;
+        }
+        /* สไตล์การ์ดกีฬา */
+        .sport-card {
+            transition: all 0.2s ease-in-out;
+            cursor: pointer;
+            border: 1px solid #e5e7eb; /* เพิ่มขอบเบาๆ */
+        }
+        .sport-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 10px -3px rgba(59, 175, 218, 0.2);
+            background-color: #ecf8ff; /* เน้นสีฟ้าอ่อนเมื่อ hover */
+        }
+        /* สไตล์ปุ่ม */
+        .btn-primary {
+            background-color: #3BAFDA;
+            border: none;
+            transition: background-color 0.2s;
+        }
+        .btn-primary:hover {
+            background-color: #3098c4;
+        }
+        /* ปรับสไตล์ Card View ให้ดูมีมิติและเป็นทางการมากขึ้น */
+        .formal-card {
+            border-radius: 0.75rem; /* ลดความโค้งเล็กน้อย */
+            box-shadow: 0 8px 20px -5px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.05);
+            animation: fadeIn 0.5s ease-out;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body>
+    <div id="app" class="min-h-screen flex flex-col items-center p-4 sm:p-8">
+        <!-- เนื้อหาจะถูกเรนเดอร์ด้วย JavaScript ที่นี่ -->
+    </div>
+
+    <script>
+        // #################################################
+        // 1. CONFIGURATION & STATE
+        // #################################################
+
+        // API URL: Google Apps Script Web App URL
+        const API_URL_POST_GET = 'https://script.google.com/macros/s/AKfycbxr5VDS5ZxFdeVbl6_j0C-S3ngEFD8X20JrEaS9l7ryfL_3KcEqz4bzy562_FaqKLGxiA/exec';
+        
+        // ตราโรงเรียน
+        const SCHOOL_LOGO_URL = 'https://i.ibb.co/RGkPsJgZ/image.png';
+
+        // รายการกีฬา
+        const SPORTS = [
+            { name: "วิ่ง 100 เมตร", icon: "run" },
+            { name: "วิ่ง 400 เมตร", icon: "run" },
+            { name: "แบตมินตัน", icon: "badminton" },
+            { name: "ฟุตบอล", icon: "football" },
+            { name: "วอลเลย์บอล", icon: "volleyball" },
+            { name: "บาสเกตบอล", icon: "basketball" },
+            { name: "แชร์บอล", icon: "chairball" },
+            { name: "เซปักตะกร้อ", icon: "sepaktakraw" },
+            { name: "ชักกะเย่อ", icon: "tugs" },
+            { name: "เชียร์ลีดเดอร์", icon: "cheer" },
+            { name: "ดรัมเมเยอร์", icon: "drum" },
+            { name: "วิ่ง 3 ขา", icon: "threeleg" },
+        ];
+
+        const TEAMS = [
+            { name: "สีแดง", color: "#EF4444" },
+            { name: "สีเหลือง", color: "#FBBF24" },
+            { name: "สีเขียว", color: "#10B981" },
+            { name: "สีฟ้า", color: "#3BAFDA" },
+        ];
+
+        let appState = {
+            currentPage: 'home', // 'home', 'form', 'dashboard', 'lookup'
+            selectedSport: null,
+            allApplicants: [], // ใช้สำหรับ Dashboard เท่านั้น
+            isFetching: false,
+            chartInstances: {}, 
+        };
+
+        const appContainer = document.getElementById('app');
+
+
+        // #################################################
+        // 2. UTILITY FUNCTIONS (SVG Icons, Emoji Icons & Formatting)
+        // #################################################
+
+        /**
+         * สร้าง SVG Icon สำหรับ UI หลัก (Formal Line-Art)
+         */
+        function getUIIconSVG(type, color = 'currentColor', size = 'w-12 h-12') {
+            const paths = {
+                // UI Icons (Formal and clean line art)
+                'search': 'M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z', 
+                'chart': 'M11 3.055A9.001 9.001 0 1020.945 13H11V3.055zM20.488 9H15V3.512A9.025 9.025 0 0120.488 9z',
+                'back': 'M10 19l-7-7m0 0l7-7m-7 7h18'
+            };
+
+            const path = paths[type] || paths['search']; // Default to search icon
+
+            return `
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="${color}" class="${size}">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="${path}" />
+                </svg>
+            `;
+        }
+        
+        /**
+         * สร้าง Sport Icon ในรูปแบบ Emoji (Rich, recognizable style)
+         */
+        function getSportIconEmoji(type) {
+            const emojis = {
+                'run': '🏃',             // วิ่ง (100m, 400m)
+                'badminton': '🏸',       // แบตมินตัน
+                'football': '⚽',        // ฟุตบอล
+                'volleyball': '🏐',      // วอลเลย์บอล
+                'basketball': '🏀',      // บาสเกตบอล
+                'chairball': '🏀',       // แชร์บอล (ใช้บาสเกตบอล)
+                'sepaktakraw': '⚽',     // เซปักตะกร้อ (ใช้ฟุตบอล)
+                'tugs': '💪',            // ชักกะเย่อ (ใช้ Muscle แทน)
+                'cheer': '📣',           // เชียร์ลีดเดอร์
+                'drum': '🥁',            // ดรัมเมเยอร์
+                'threeleg': '👯',        // วิ่ง 3 ขา (ใช้ Dancing People แทน)
+            };
+            // ใช้ขนาด text-3xl ถึง text-5xl เพื่อให้ Emoji ใหญ่และชัดเจน
+            return `<span class="text-3xl sm:text-5xl">${emojis[type] || '🏆'}</span>`; 
+        }
+
+        /**
+         * ฟอร์แมต Timestamp เป็นภาษาไทยที่เรียบง่าย (ตามที่ร้องขอ)
+         * @param {string} timestampString - Timestamp string จาก Google Sheet (e.g., "25/07/2567, 10:30:00")
+         * @returns {string} วันที่และเวลาในรูปแบบไทยที่เรียบง่าย (เช่น 25/07/2567 10:30:00)
+         */
+        function formatTimestamp(timestampString) {
+            if (!timestampString) return '-';
+            
+            // กลับไปใช้รูปแบบดั้งเดิมที่เรียบง่าย (วัน/เดือน/ปี(พ.ศ.) เวลา)
+            // timestampString ควรเป็นรูปแบบ "DD/MM/YYYY, HH:MM:SS" (พ.ศ.) จาก Google Sheet อยู่แล้ว
+            try {
+                // แทนที่เครื่องหมายจุลภาคด้วยช่องว่าง
+                return timestampString.replace(',', ' '); 
+            } catch (e) {
+                console.error("Timestamp formatting error:", e);
+                return timestampString;
+            }
+        }
+        
+        /**
+         * กรองข้อมูลที่มาจาก Google Sheet เพื่อจัดการค่าที่ผิดพลาด (เช่น ISO Date ที่ปนมาในช่องที่ควรเป็นข้อความ)
+         * ได้รับการปรับปรุงเพื่อลดการกรองค่าที่ถูกต้อง
+         * @param {any} value - ค่าที่ดึงมาจาก Google Sheet
+         * @returns {string} ค่าที่สะอาดแล้ว หรือ '-' ถ้าเป็นค่าที่ไม่ถูกต้อง
+         */
+        function cleanSheetValue(value) {
+            if (value === null || typeof value === 'undefined') return '-';
+            
+            const str = String(value).trim();
+            
+            // [FIX] ใช้การตรวจสอบที่เข้มงวดขึ้นสำหรับ ISO Date String
+            // รูปแบบ: YYYY-MM-DD HH:MM:SS หรือ YYYY-MM-DDTHH:MM:SS.sssZ
+            const isIsoDateLike = /^\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}:\d{2}/.test(str);
+            
+            if (str === '') {
+                return '-'; 
+            }
+
+            // ถ้าค่าถูกส่งมาในรูปแบบ Date/Time ที่ชัดเจนมาก (จาก GAS ที่แปลง Date Object เป็น String)
+            // และไม่น่าจะเป็น 'ชั้น/ห้อง' จริง ๆ ให้ถือว่าเป็นค่าว่าง
+            // NOTE: หาก "ชั้น/ห้อง" จริงๆ คือ 2024-10-10 จะถูกกรองออก ต้องมั่นใจว่า Sheets ไม่ได้ใช้ฟอร์แมตนี้
+            if (isIsoDateLike) {
+                console.warn(`Value "${str}" looks like a date format and was cleaned to '-'.`);
+                return '-';
+            }
+
+            // ถ้าผ่านการกรอง ถือว่าเป็นข้อมูลที่ถูกต้อง (เช่น 'ม.4/6' หรือ '12345')
+            return str;
+        }
+
+        /**
+         * แสดงข้อความแจ้งเตือน (แทน alert/confirm)
+         */
+        function showMessage(message, type) {
+            const colors = {
+                success: 'bg-green-500',
+                error: 'bg-red-500',
+                info: 'bg-blue-500',
+            };
+            const container = document.createElement('div');
+            container.className = `${colors[type]} text-white p-4 rounded-lg shadow-xl fixed top-5 left-1/2 transform -translate-x-1/2 z-50 transition-all duration-300 ease-out`;
+            container.innerHTML = `
+                <div class="flex items-center space-x-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        ${type === 'success' ? '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />' : ''}
+                        ${type === 'error' ? '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z" />' : ''}
+                        ${type === 'info' ? '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />' : ''}
+                    </svg>
+                    <span>${message}</span>
+                </div>
+            `;
+            document.body.appendChild(container);
+
+            // ซ่อนอัตโนมัติ
+            setTimeout(() => {
+                container.classList.add('opacity-0');
+                container.addEventListener('transitionend', () => container.remove());
+            }, 3000);
+        }
+
+        // #################################################
+        // 3. API & DATA HANDLING
+        // #################################################
+
+        /**
+         * ส่งข้อมูลการสมัครไปยัง Google Apps Script (POST)
+         */
+        async function postData(formData) {
+            const statusMessage = document.getElementById('status-message');
+            const submitButton = document.getElementById('submit-button');
+            
+            statusMessage.innerHTML = `<span class="text-primary-blue flex items-center justify-center space-x-2">
+                <svg class="animate-spin h-5 w-5 text-primary-blue" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+                <span>กำลังส่งข้อมูล...</span>
+            </span>`;
+            submitButton.disabled = true;
+
+            // เพิ่ม Timestamp อัตโนมัติก่อนส่ง
+            // ใช้รูปแบบเดิมที่ Google Sheet ต้องการ (DD/MM/YYYY, HH:MM:SS)
+            formData.Timestamp = new Date().toLocaleString('th-TH', { 
+                year: 'numeric', month: '2-digit', day: '2-digit', 
+                hour: '2-digit', minute: '2-digit', second: '2-digit',
+                hour12: false
+            });
+
+            try {
+                // Apps Script API ใช้ mode: 'no-cors' สำหรับ POST
+                const response = await fetch(API_URL_POST_GET, {
+                    method: "POST",
+                    mode: "no-cors", 
+                    cache: 'no-cache', // ป้องกันการแคช response
+                    body: JSON.stringify(formData)
+                });
+                
+                showMessage('ส่งข้อมูลการสมัครสำเร็จแล้ว!', 'success');
+                setTimeout(() => navigateTo('home'), 1500); 
+
+            } catch (error) {
+                console.error('Error posting data:', error);
+                showMessage('เกิดข้อผิดพลาดในการส่งข้อมูล กรุณาลองใหม่', 'error');
+            } finally {
+                statusMessage.textContent = '';
+                submitButton.disabled = false;
+            }
+        }
+
+        /**
+         * ดึงข้อมูลผู้สมัครทั้งหมดจาก Google Apps Script (GET) - ใช้สำหรับ Dashboard เท่านั้น
+         */
+        async function getData() {
+            if (appState.isFetching) return;
+            appState.isFetching = true;
+            
+            const loadingDiv = document.getElementById('dashboard-content');
+            if (loadingDiv) {
+                loadingDiv.innerHTML = `
+                    <div class="flex flex-col items-center justify-center p-10 text-gray-500">
+                        ${getLoadingSVG()}
+                        <p class="mt-4">กำลังโหลดข้อมูลผู้สมัคร...</p>
+                    </div>
+                `;
+            }
+
+            try {
+                const response = await fetch(`${API_URL_POST_GET}?action=getdata`, { // ใช้ action=getdata เพื่อดึงข้อมูลทั้งหมด
+                    method: 'GET',
+                    mode: 'cors',
+                    cache: 'no-cache',
+                });
+
+                if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+                
+                const data = await response.json();
+                
+                if (data.status === 'success' && Array.isArray(data.data)) {
+                    const headers = data.data[0]; 
+                    const rows = data.data.slice(1);
+
+                    appState.allApplicants = rows.map(row => {
+                        let applicant = {};
+                        headers.forEach((header, index) => {
+                            applicant[header] = row[index];
+                        });
+                        return applicant;
+                    });
+                } else {
+                    appState.allApplicants = [];
+                    showMessage('ไม่พบข้อมูล หรือเกิดข้อผิดพลาดในการดึงข้อมูลจาก Sheets', 'error');
+                    console.error('API Response Error:', data);
+                }
+
+            } catch (error) {
+                console.error('Error fetching data:', error);
+                showMessage('ไม่สามารถเชื่อมต่อฐานข้อมูลได้', 'error');
+                appState.allApplicants = [];
+            } finally {
+                appState.isFetching = false;
+                if (appState.currentPage === 'dashboard') {
+                    renderDashboardContent();
+                }
+            }
+        }
+
+        /**
+         * ดึงข้อมูลผู้สมัครตามรหัสนักเรียนที่กำหนด (Targeted Fetch)
+         * ได้รับการแก้ไขให้รองรับการสมัครหลายรายการต่อรหัสนักเรียน
+         */
+        async function searchApplicant(studentId) {
+            const resultsDiv = document.getElementById('lookup-results');
+            const searchButton = document.getElementById('search-button');
+            const originalText = searchButton.textContent;
+            
+            resultsDiv.innerHTML = `
+                <div class="text-center p-6 text-gray-500">
+                    ${getLoadingSVG('w-6 h-6')}
+                    <p class="mt-2">กำลังค้นหาข้อมูลนักเรียน...</p>
+                </div>
+            `;
+            searchButton.disabled = true;
+
+            try {
+                // Apps Script ต้องรองรับ action=getapplicant และ id parameter
+                const response = await fetch(`${API_URL_POST_GET}?action=getapplicant&id=${studentId}`, { 
+                    method: 'GET',
+                    mode: 'cors',
+                    cache: 'no-cache',
+                });
+
+                if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+                
+                const data = await response.json();
+                
+                // ตรวจสอบว่ามีการคืนค่าเป็น Header + อย่างน้อย 1 แถวข้อมูลหรือไม่
+                if (data.status === 'success' && data.data && data.data.length > 1) {
+                    const headers = data.data[0];
+                    const rows = data.data.slice(1); // รับข้อมูลผู้สมัครทั้งหมด (อาจมีมากกว่า 1 แถว)
+                    
+                    const applicantRecords = rows.map(row => {
+                        let applicant = {};
+                        headers.forEach((header, index) => {
+                            applicant[header] = row[index];
+                        });
+                        return applicant;
+                    });
+                    
+                    // เรียกใช้ฟังก์ชันใหม่ที่แสดงผลหลายรายการ
+                    resultsDiv.innerHTML = renderApplicantResults(applicantRecords); 
+                } else {
+                    resultsDiv.innerHTML = `
+                        <div class="text-center p-6 border-2 border-red-300 bg-red-50 rounded-xl shadow-md">
+                            <p class="font-semibold text-red-700">ไม่พบข้อมูลผู้สมัคร</p>
+                            <p class="text-sm text-red-600">รหัสนักเรียน ${studentId} ไม่ได้ลงทะเบียนเข้าร่วมกีฬาใด ๆ</p>
+                        </div>
+                    `;
+                }
+            } catch (error) {
+                console.error('Error fetching data:', error);
+                resultsDiv.innerHTML = `
+                    <div class="text-center p-6 border-2 border-red-300 bg-red-50 rounded-xl shadow-md">
+                        <p class="font-semibold text-red-700">เกิดข้อผิดพลาดในการเชื่อมต่อ</p>
+                        <p class="text-sm text-red-600">ไม่สามารถดึงข้อมูลการสมัครจากเซิร์ฟเวอร์ได้</p>
+                    </div>
+                `;
+            } finally {
+                searchButton.textContent = originalText;
+                searchButton.disabled = false;
+            }
+        }
+
+        // #################################################
+        // 4. VIEW RENDERING FUNCTIONS (Pages)
+        // #################################################
+
+        /**
+         * SVG สำหรับ Loading spinner
+         */
+        function getLoadingSVG(size = 'h-8 w-8') {
+            return `
+                <svg class="animate-spin ${size} text-primary-blue mx-auto" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+            `;
+        }
+
+        /**
+         * เรนเดอร์ส่วน Header (ใช้ร่วมกันทุกหน้า)
+         */
+        function renderHeader(showBack = false) {
+            // โครงสร้างสำหรับหน้าหลัก (Home)
+            if (!showBack) {
+                return `
+                    <div class="w-full max-w-4xl mx-auto p-4 mb-6 bg-white rounded-xl shadow-lg text-center flex flex-col items-center">
+                        <img src="${SCHOOL_LOGO_URL}" alt="ตราโรงเรียนเลิงนกทา" class="w-20 h-20 rounded-full object-cover mb-4">
+                        <h1 class="text-2xl sm:text-3xl font-bold text-gray-800">
+                            ระบบสมัครเข้าร่วมการแข่งขันกีฬาสี
+                        </h1>
+                        <p class="text-lg sm:text-xl text-primary-blue font-semibold mb-4">
+                            โรงเรียนเลิงนกทา
+                        </p>
+                        <div class="flex flex-col sm:flex-row gap-3">
+                            <button onclick="navigateTo('lookup')" class="p-2 text-gray-600 rounded-full hover:bg-gray-100 transition duration-150 flex items-center justify-center border border-gray-200 px-4 shadow-sm text-sm">
+                                ${getUIIconSVG('search', 'currentColor', 'h-5 w-5')}
+                                <span class="ml-2 font-medium">ค้นหารายชื่อนักเรียน</span>
+                            </button>
+                            <!-- ปุ่มแดชบอร์ดที่ปรับให้เป็นทางการและเป็นสาธารณะ -->
+                            <button onclick="navigateTo('dashboard')" class="p-2 text-gray-600 rounded-full hover:bg-gray-100 transition duration-150 flex items-center justify-center border border-gray-200 px-4 shadow-sm text-sm">
+                                ${getUIIconSVG('chart', 'currentColor', 'h-5 w-5')}
+                                <span class="ml-2 font-medium">ดูสรุปผลการสมัคร</span>
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }
+
+            // โครงสร้างสำหรับหน้าฟอร์ม, แดชบอร์ด, และค้นหา
+            return `
+                <div class="w-full max-w-4xl mx-auto flex items-center justify-between p-4 mb-6 bg-white rounded-xl shadow-lg">
+                    <!-- Left: Back Button -->
+                    <button onclick="navigateTo('home')" class="p-2 text-primary-blue rounded-full hover:bg-blue-50 transition duration-150 flex items-center">
+                        ${getUIIconSVG('back', '#3BAFDA', 'h-6 w-6')}
+                        <span class="hidden sm:inline ml-2 text-sm font-medium">กลับหน้าหลัก</span>
+                    </button>
+                    
+                    <!-- Center: Title -->
+                    <div class="flex-grow text-center px-4">
+                        <h1 class="text-xl sm:text-2xl font-bold text-gray-800">
+                            ระบบสมัครเข้าร่วมการแข่งขันกีฬาสี
+                        </h1>
+                        <p class="text-sm sm:text-base text-primary-blue font-semibold">
+                            โรงเรียนเลิงนกทา
+                        </p>
+                    </div>
+                    
+                    <!-- Right: Navigation Links -->
+                    <div class="flex space-x-2">
+                        <button onclick="navigateTo('lookup')" class="p-2 text-gray-500 rounded-full hover:bg-gray-100 transition duration-150 flex items-center">
+                            ${getUIIconSVG('search', 'currentColor', 'h-6 w-6')}
+                            <span class="hidden md:inline ml-1 text-sm font-medium">ค้นหารายชื่อ</span>
+                        </button>
+                        <!-- ไอคอนแดชบอร์ดที่ปรับให้เป็นทางการ -->
+                        <button onclick="navigateTo('dashboard')" class="p-2 text-gray-500 rounded-full hover:bg-gray-100 transition duration-150 flex items-center">
+                            ${getUIIconSVG('chart', 'currentColor', 'h-6 w-6')}
+                            <span class="hidden md:inline ml-1 text-sm font-medium">สรุปสถิติ</span>
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+
+        /**
+         * เรนเดอร์หน้าแรก: เลือกประเภทกีฬา
+         */
+        function renderHome() {
+            appContainer.innerHTML = `
+                ${renderHeader(false)}
+                <div class="w-full max-w-4xl mx-auto p-4 bg-white rounded-xl shadow-lg">
+                    <h2 class="text-2xl font-bold mb-6 text-center text-gray-700">เลือกประเภทกีฬาที่ต้องการสมัคร</h2>
+                    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6">
+                        ${SPORTS.map(sport => {
+                            let iconType = sport.icon; // ใช้ icon field ที่กำหนดไว้
+                            return `
+                                <div 
+                                    class="sport-card p-4 sm:p-6 flex flex-col items-center border border-gray-200 rounded-xl shadow-sm text-center bg-white hover:bg-blue-50"
+                                    onclick="navigateTo('form', '${sport.name}')"
+                                >
+                                    ${getSportIconEmoji(iconType)}
+                                    <span class="mt-3 text-sm sm:text-base font-semibold text-gray-700">${sport.name}</span>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                </div>
+            `;
+        }
+
+        /**
+         * เรนเดอร์หน้าฟอร์มสมัคร
+         */
+        function renderForm(sportName) {
+            appContainer.innerHTML = `
+                ${renderHeader(true)}
+                <div class="w-full max-w-xl mx-auto p-6 bg-white rounded-xl shadow-lg">
+                    <h2 class="text-2xl font-bold mb-2 text-center text-primary-blue">สมัครเข้าร่วม: ${sportName}</h2>
+                    <p class="text-center text-sm text-gray-500 mb-6">กรอกข้อมูลนักเรียนให้ครบถ้วนเพื่อยืนยันการสมัคร</p>
+                    
+                    <form id="registration-form" class="space-y-4">
+                        <!-- ประเภทกีฬา (Hidden Input) -->
+                        <input type="hidden" name="ประเภทกีฬา" value="${sportName}">
+
+                        <!-- รหัสนักเรียน -->
+                        <div>
+                            <label for="รหัสนักเรียน" class="block text-sm font-medium text-gray-700">รหัสนักเรียน <span class="text-red-500">*</span></label>
+                            <input type="text" id="รหัสนักเรียน" name="รหัสนักเรียน" required 
+                                class="mt-1 block w-full px-4 py-2 border border-gray-300 rounded-lg shadow-sm focus:ring-primary-blue focus:border-primary-blue" 
+                                placeholder="เช่น 12345" pattern="[0-9]+" title="กรอกเฉพาะตัวเลขเท่านั้น">
+                        </div>
+
+                        <!-- ชื่อนักเรียน -->
+                        <div>
+                            <label for="ชื่อนักเรียน" class="block text-sm font-medium text-gray-700">ชื่อนักเรียน (ชื่อ-นามสกุล) <span class="text-red-500">*</span></label>
+                            <input type="text" id="ชื่อนักเรียน" name="ชื่อนักเรียน" required 
+                                class="mt-1 block w-full px-4 py-2 border border-gray-300 rounded-lg shadow-sm focus:ring-primary-blue focus:border-primary-blue" 
+                                placeholder="เช่น นายสมใจ เก่งกาจ">
+                        </div>
+
+                        <!-- ชั้น/ห้อง -->
+                        <div>
+                            <label for="ชั้น/ห้อง" class="block text-sm font-medium text-gray-700">ชั้น/ห้อง <span class="text-red-500">*</span></label>
+                            <input type="text" id="ชั้น/ห้อง" name="ชั้น/ห้อง" required 
+                                class="mt-1 block w-full px-4 py-2 border border-gray-300 rounded-lg shadow-sm focus:ring-primary-blue focus:border-primary-blue" 
+                                placeholder="เช่น ม.4/1">
+                        </div>
+                        
+                        <!-- สีประจำทีม -->
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-2">สีประจำทีม <span class="text-red-500">*</span></label>
+                            <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                                ${TEAMS.map(team => `
+                                    <label class="flex items-center p-3 rounded-lg border border-gray-300 cursor-pointer shadow-sm hover:bg-gray-50 transition duration-150">
+                                        <input type="radio" name="สีประจำทีม" value="${team.name}" required class="h-4 w-4 text-primary-blue border-gray-300 focus:ring-primary-blue">
+                                        <span class="ml-3 text-sm font-medium text-gray-700 flex items-center">
+                                            <span class="w-4 h-4 rounded-full mr-2" style="background-color: ${team.color}; border: 1px solid #ccc;"></span>
+                                            ${team.name}
+                                        </span>
+                                    </label>
+                                `).join('')}
+                            </div>
+                        </div>
+
+                        <!-- หมายเหตุ -->
+                        <div>
+                            <label for="หมายเหตุ" class="block text-sm font-medium text-gray-700">หมายเหตุ (ถ้ามี)</label>
+                            <textarea id="หมายเหตุ" name="หมายเหตุ" rows="3" 
+                                class="mt-1 block w-full px-4 py-2 border border-gray-300 rounded-lg shadow-sm focus:ring-primary-blue focus:border-primary-blue" 
+                                placeholder="เช่น ตำแหน่งที่สนใจ, น้ำหนัก/ส่วนสูง"></textarea>
+                        </div>
+
+                        <!-- Status Message and Submit Button -->
+                        <div id="status-message" class="text-center mt-4"></div>
+                        <button type="submit" id="submit-button"
+                            class="btn-primary w-full flex justify-center items-center py-3 px-4 border border-transparent rounded-lg shadow-md text-base font-semibold text-white hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-blue disabled:opacity-50"
+                        >
+                            ยืนยันการสมัคร
+                        </button>
+                    </form>
+                </div>
+            `;
+            
+            document.getElementById('registration-form').addEventListener('submit', function(event) {
+                event.preventDefault();
+                const form = event.target;
+                const formData = {};
+                
+                new FormData(form).forEach((value, key) => {
+                    formData[key] = value.trim();
+                });
+
+                if (!formData['รหัสนักเรียน'] || !formData['ชื่อนักเรียน'] || !formData['สีประจำทีม']) {
+                    showMessage('กรุณากรอกข้อมูลที่มีเครื่องหมาย * ให้ครบถ้วน', 'error');
+                    return;
+                }
+                
+                postData(formData);
+            });
+        }
+
+        /**
+         * เรนเดอร์หน้าแดชบอร์ด
+         */
+        function renderDashboard() {
+            appContainer.innerHTML = `
+                ${renderHeader(true)}
+                <div class="w-full max-w-6xl mx-auto p-4 sm:p-6 bg-white rounded-xl shadow-lg">
+                    <h2 class="text-2xl font-bold mb-4 text-center text-gray-700">📊 แดชบอร์ดสรุปผลการสมัคร</h2>
+                    <div id="dashboard-content">
+                        <!-- เนื้อหาแดชบอร์ดจะถูกโหลดด้วย JS -->
+                    </div>
+                </div>
+            `;
+            getData(); // เริ่มดึงข้อมูลทั้งหมดสำหรับ Dashboard
+        }
+
+        /**
+         * เรนเดอร์เนื้อหาแดชบอร์ด (หลังจากได้ข้อมูลแล้ว)
+         */
+        function renderDashboardContent() {
+            const applicants = appState.allApplicants;
+            const contentDiv = document.getElementById('dashboard-content');
+            
+            if (!contentDiv) return;
+
+            // 1. เตรียมข้อมูลสำหรับ Chart
+            // sportsByColor คือโครงสร้างสำหรับ Stacked Bar Chart
+            const { sportsCount, colorsCount, sportsByColor } = processChartData(applicants);
+
+            // ***************************************************************
+            // NOTE: ลบ Doughnut Chart: สรุปยอดรวมตามสีทีม ออกจาก UI
+            // ***************************************************************
+            contentDiv.innerHTML = `
+                ${applicants.length === 0 
+                    ? `<div class="p-8 text-center text-gray-500">ไม่พบข้อมูลผู้สมัคร</div>`
+                    : `
+                    <!-- Stacked Bar Chart: จำนวนผู้สมัครแยกตามประเภทกีฬา (แบ่งตามสีทีม) -->
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+                        <div class="p-4 border rounded-xl shadow-sm bg-white">
+                            <h3 class="font-bold text-xl mb-4 text-center text-gray-700">จำนวนผู้สมัครต่อประเภทกีฬา (แบ่งตามสีทีม)</h3>
+                            <p class="text-center text-sm text-gray-500 mb-4">รวมผู้สมัครทั้งหมด: ${applicants.length} คน</p>
+                            <canvas id="stackedSportsChart" style="max-height: 500px;"></canvas>
+                        </div>
+                        
+                        <!-- Simple Bar Chart (เดิมเป็น Doughnut Chart) -->
+                        <div class="p-4 border rounded-xl shadow-sm bg-white">
+                            <h3 class="font-semibold text-lg mb-4 text-center">จำนวนผู้สมัครรวมทุกกีฬา</h3>
+                            <!-- ใช้ colorsChart เป็น canvasId สำหรับกราฟแสดงยอดรวมตามสีทีมที่ถูกซ่อนไป -->
+                            <canvas id="totalSportsChart"></canvas>
+                        </div>
+                    </div>
+                `}
+            `;
+
+            // สร้าง Chart
+            if (applicants.length > 0) {
+                // Stacked Bar Chart
+                createStackedChart('stackedSportsChart', sportsByColor);
+                // Simple Bar Chart
+                createSimpleChart('totalSportsChart', 'bar', sportsCount);
+                
+                // ***************************************************************
+                // NOTE: ไม่เรียก createSimpleChart('colorsChart', ...) อีกต่อไป
+                // ***************************************************************
+            }
+        }
+
+        /**
+         * ประมวลผลข้อมูลผู้สมัครสำหรับใช้ใน Chart
+         */
+        function processChartData(applicants) {
+            const sportsCount = {};
+            const colorsCount = {};
+            const sportsByColor = {}; // โครงสร้างสำหรับ Stacked Bar Chart (กีฬาแยกตามสี)
+
+            // 1. เตรียมโครงสร้าง SportsByColor และ SportsCount
+            SPORTS.forEach(sport => {
+                sportsCount[sport.name] = 0;
+                sportsByColor[sport.name] = {};
+                TEAMS.forEach(team => {
+                    sportsByColor[sport.name][team.name] = 0;
+                });
+            });
+
+            // 2. ประมวลผลข้อมูล
+            applicants.forEach(app => {
+                const sport = app['ประเภทกีฬา'] || 'ไม่ระบุ';
+                const color = app['สีประจำทีม'] || 'ไม่ระบุ';
+
+                // Simple Counts
+                sportsCount[sport] = (sportsCount[sport] || 0) + 1;
+                colorsCount[color] = (colorsCount[color] || 0) + 1;
+
+                // Stacked Bar Count
+                if (sportsByColor[sport] && TEAMS.some(t => t.name === color)) {
+                    sportsByColor[sport][color] += 1;
+                }
+            });
+
+            return { sportsCount, colorsCount, sportsByColor };
+        }
+        
+        /**
+         * สร้างกราฟพื้นฐาน (Bar/Doughnut)
+         */
+        function createSimpleChart(canvasId, type, data, isDoughnut = false) {
+            if (appState.chartInstances[canvasId]) {
+                appState.chartInstances[canvasId].destroy();
+            }
+
+            const ctx = document.getElementById(canvasId).getContext('2d');
+            const labels = Object.keys(data);
+            const values = Object.values(data);
+
+            const teamColors = TEAMS.reduce((acc, team) => { acc[team.name] = team.color; return acc; }, {});
+            
+            const backgroundColors = isDoughnut 
+                ? labels.map(label => teamColors[label] || '#9CA3AF')
+                : labels.map(() => '#3BAFDA');
+            
+            const datasets = [{
+                label: isDoughnut ? 'จำนวนผู้สมัคร' : 'จำนวนผู้สมัคร (คน)',
+                data: values,
+                backgroundColor: backgroundColors,
+                borderColor: '#ffffff',
+                borderWidth: isDoughnut ? 2 : 1
+            }];
+
+            const config = {
+                type: type,
+                data: {
+                    labels: labels,
+                    datasets: datasets
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: !isDoughnut, 
+                    plugins: {
+                        legend: {
+                            display: true,
+                            position: isDoughnut ? 'right' : 'top',
+                        }
+                    },
+                    scales: isDoughnut ? {} : {
+                        y: {
+                            beginAtZero: true,
+                            title: { display: true, text: 'จำนวนผู้สมัคร (คน)' },
+                            ticks: {
+                                precision: 0 
+                            }
+                        }
+                    }
+                }
+            };
+
+            appState.chartInstances[canvasId] = new Chart(ctx, config);
+        }
+
+        /**
+         * สร้างกราฟ Stacked Bar Chart สำหรับแสดงจำนวนผู้สมัครต่อกีฬาแบ่งตามสี
+         */
+        function createStackedChart(canvasId, data) {
+            if (appState.chartInstances[canvasId]) {
+                appState.chartInstances[canvasId].destroy();
+            }
+
+            const ctx = document.getElementById(canvasId).getContext('2d');
+            const sportsLabels = Object.keys(data);
+            const teamNames = TEAMS.map(t => t.name);
+            
+            const teamColorMap = TEAMS.reduce((acc, team) => { acc[team.name] = team.color; return acc; }, {});
+
+            const datasets = teamNames.map(teamName => {
+                return {
+                    label: teamName,
+                    data: sportsLabels.map(sport => data[sport][teamName] || 0),
+                    backgroundColor: teamColorMap[teamName]
+                };
+            });
+
+            const config = {
+                type: 'bar',
+                data: {
+                    labels: sportsLabels,
+                    datasets: datasets
+                },
+                options: {
+                    responsive: true,
+                    scales: {
+                        x: {
+                            stacked: true,
+                            title: {
+                                display: true,
+                                text: 'ประเภทกีฬา'
+                            }
+                        },
+                        y: {
+                            stacked: true,
+                            beginAtZero: true,
+                            title: {
+                                display: true,
+                                text: 'จำนวนผู้สมัคร (คน)'
+                            },
+                            ticks: {
+                                precision: 0
+                            }
+                        }
+                    },
+                    plugins: {
+                        legend: {
+                            position: 'top',
+                        }
+                    }
+                }
+            };
+
+            appState.chartInstances[canvasId] = new Chart(ctx, config);
+        }
+
+        /**
+         * เรนเดอร์หน้าค้นหารายชื่อ
+         */
+        function renderLookup() {
+            appContainer.innerHTML = `
+                ${renderHeader(true)}
+                <div class="w-full max-w-xl mx-auto p-6 bg-white rounded-xl shadow-lg">
+                    <h2 class="text-2xl font-bold mb-4 text-center text-primary-blue">🔍 ค้นหารายชื่อผู้สมัคร</h2>
+                    <p class="text-center text-sm text-gray-500 mb-6">กรุณากรอกรหัสนักเรียนเพื่อดูข้อมูลการสมัครเฉพาะบุคคล</p>
+                    <form id="lookup-form" class="flex flex-col sm:flex-row gap-2 mb-6">
+                        <input type="text" id="studentIdInput" placeholder="กรอกรหัสนักเรียน 5 หลัก..." required 
+                            class="flex-grow px-4 py-2 border border-gray-300 rounded-lg shadow-sm focus:ring-primary-blue focus:border-primary-blue" 
+                            pattern="[0-9]+" title="กรอกเฉพาะตัวเลขเท่านั้น">
+                        <button type="submit" id="search-button"
+                            class="btn-primary flex-shrink-0 py-2 px-4 rounded-lg shadow-md text-base font-semibold text-white hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-blue"
+                        >
+                            ค้นหา
+                        </button>
+                    </form>
+                    <div id="lookup-results" class="space-y-4">
+                        <p class="text-center text-gray-500">ผลการค้นหาจะแสดงที่นี่</p>
+                    </div>
+                </div>
+            `;
+            
+            document.getElementById('lookup-form').addEventListener('submit', function(event) {
+                event.preventDefault();
+                const studentId = document.getElementById('studentIdInput').value.trim();
+                if (studentId) {
+                    searchApplicant(studentId); // เรียกใช้ฟังก์ชันค้นหาแบบ Targeted
+                }
+            });
+        }
+        
+        /**
+         * เรนเดอร์ Cardview ข้อมูลผู้สมัคร (ปรับปรุงใหม่สำหรับหลายรายการ)
+         * @param {Array<Object>} applicantRecords - Array of applicant registration objects (one per sport)
+         */
+        function renderApplicantResults(applicantRecords) {
+            if (!applicantRecords || applicantRecords.length === 0) return '';
+            
+            // ใช้ข้อมูลจากรายการแรกสำหรับข้อมูลสรุป (สมมติว่า ชื่อ/ชั้น/รหัส/สีประจำทีมหลัก จะเหมือนกันทุกรายการ)
+            const summary = applicantRecords[0];
+            const team = TEAMS.find(t => t.name === summary['สีประจำทีม']);
+            const teamColorCode = team ? team.color : '#9CA3AF';
+
+            // สร้างการ์ดสำหรับกีฬาแต่ละประเภท
+            const sportCards = applicantRecords.map(applicant => {
+                const teamForCard = TEAMS.find(t => t.name === applicant['สีประจำทีม']);
+                const cardColorCode = teamForCard ? teamForCard.color : '#9CA3AF';
+                const sport = SPORTS.find(s => s.name === applicant['ประเภทกีฬา']);
+                const sportIcon = sport ? sport.icon : 'run';
+
+                return `
+                    <div class="formal-card bg-white border-l-8 overflow-hidden mb-4 transition-shadow hover:shadow-lg border border-gray-200" style="border-left-color: ${cardColorCode};">
+                        <div class="p-4 flex justify-between items-center border-b border-gray-100 bg-gray-50">
+                            <h4 class="text-xl font-bold text-gray-800 flex items-center">
+                                ${getSportIconEmoji(sportIcon)}
+                                <span class="ml-3 text-primary-blue">${String(applicant['ประเภทกีฬา'] || '-')}</span>
+                            </h4>
+                            <span class="text-sm font-semibold p-1 px-3 rounded-full text-white shadow-md" style="background-color: ${cardColorCode};">
+                                ${String(applicant['สีประจำทีม'] || '-')}
+                            </span>
+                        </div>
+                        
+                        <div class="p-4 pt-3 space-y-3 text-sm">
+                            <div class="flex justify-between items-center">
+                                <span class="font-semibold text-gray-700">เวลาสมัคร:</span> 
+                                <span class="font-medium text-gray-500">${formatTimestamp(applicant['Timestamp'])}</span>
+                            </div>
+                            <div class="flex justify-between items-start border-t pt-3">
+                                <span class="font-semibold text-gray-700">หมายเหตุ:</span> 
+                                <span class="font-medium text-gray-700 max-w-[65%] text-right text-base">${String(applicant['หมายเหตุ'] || '-') || 'ไม่มี'}</span>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            // โครงสร้างหลักในการแสดงผล
+            return `
+                <div class="space-y-6">
+                    <div class="formal-card bg-white p-6 border-t-4 border-b-4 shadow-xl" style="border-top-color: ${teamColorCode}; border-bottom-color: #e5e7eb;">
+                        <h3 class="text-3xl font-extrabold text-center text-gray-800 mb-2">
+                            ${String(summary['ชื่อนักเรียน'] || '-')}
+                        </h3>
+                        <p class="text-center text-sm font-semibold text-gray-600 mb-4">
+                            รหัสนักเรียน: ${String(summary['รหัสนักเรียน'] || '-')}
+                        </p>
+                        <!-- แสดง ชั้น/ห้อง ที่ถูกแก้ไขแล้วและเน้นสีประจำทีม -->
+                        <div class="text-center p-3 rounded-lg font-bold text-white shadow-md" style="background-color: #3BAFDA;">
+                            <p class="text-lg">ชั้น/ห้อง: ${cleanSheetValue(summary['ชั้น/ห้อง'])}</p>
+                            <div class="mt-2 p-1 px-4 rounded-lg font-semibold text-base shadow-sm" style="background-color: ${teamColorCode}; color: white;">
+                                สีประจำทีม: ${String(summary['สีประจำทีม'] || '-')}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="formal-card bg-white p-4 border border-gray-200">
+                        <h4 class="text-lg font-bold mb-4 text-gray-700 border-b pb-2">รายการกีฬาที่สมัครทั้งหมด (${applicantRecords.length} รายการ)</h4>
+                        <div class="space-y-4">
+                            ${sportCards}
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+
+        // #################################################
+        // 5. APPLICATION ROUTING & INITIALIZATION
+        // #################################################
+
+        /**
+         * จัดการการเปลี่ยนหน้าของแอปพลิเคชัน
+         */
+        function navigateTo(page, sport = null) {
+            appState.currentPage = page;
+            appState.selectedSport = sport;
+
+            // ทำลาย Chart instances เมื่อออกจากหน้า Dashboard
+            if (page !== 'dashboard') {
+                Object.values(appState.chartInstances).forEach(chart => chart.destroy());
+                appState.chartInstances = {};
+            }
+
+            switch (page) {
+                case 'home':
+                    renderHome();
+                    break;
+                case 'form':
+                    if (sport) renderForm(sport);
+                    else navigateTo('home');
+                    break;
+                case 'dashboard':
+                    renderDashboard();
+                    break;
+                case 'lookup':
+                    renderLookup();
+                    break;
+                default:
+                    renderHome();
+            }
+            window.scrollTo(0, 0); // เลื่อนไปด้านบนสุดเมื่อเปลี่ยนหน้า
+        }
+
+        // เริ่มต้นแอปพลิเคชัน
+        window.onload = () => {
+            navigateTo('home');
+        };
+
+    </script>
+</body>
+</html>
